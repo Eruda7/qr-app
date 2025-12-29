@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>QR Scanner (Mini App)</title>
+
+  <!-- Библиотека для сканирования QR через камеру -->
+  <script src="https://unpkg.com/html5-qrcode"></script>
+
+  <style>
+    :root { color-scheme: dark; }
+    body { margin:0; font-family: system-ui, -apple-system, Arial; background:#0b0b0f; color:#fff; }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 18px; }
+    h1 { font-size: 20px; margin: 0 0 12px; font-weight: 700; }
+    .grid { display: grid; gap: 14px; grid-template-columns: 1fr; }
+    @media (min-width: 860px) { .grid { grid-template-columns: 420px 1fr; } }
+
+    .card { background: #12121a; border: 1px solid #1f1f2b; border-radius: 16px; padding: 14px; }
+    #reader { width: 100%; }
+    .hint { font-size: 13px; opacity: .8; margin-top: 10px; line-height: 1.35; }
+
+    .label { font-size: 13px; opacity: .75; margin-bottom: 6px; }
+    #result { font-size: 15px; line-height: 1.4; word-break: break-word; min-height: 72px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+
+    button {
+      border: 1px solid #2a2a3b; background: #1b1b26; color: #fff;
+      padding: 10px 12px; border-radius: 12px; cursor: pointer; font-weight: 600;
+    }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    .primary { background:#2a2aff; border-color:#2a2aff; }
+    .ok { color:#7CFF7C; font-weight:700; }
+    .err { color:#ff7c7c; font-weight:700; }
+  </style>
+</head>
+
+<body>
+  <div class="wrap">
+    <h1>QR Scanner (мини-приложение)</h1>
+
+    <div class="grid">
+      <div class="card">
+        <div id="reader"></div>
+        <div class="hint">
+          Если камера не запускается — открой файл в <b>Chrome</b> и разреши доступ к камере.<br/>
+          На некоторых версиях Safari камера может требовать HTTPS (это нормально).
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="label">Результат сканирования</div>
+        <div id="result">Наведите камеру на QR-код…</div>
+
+        <div class="row">
+          <button id="btnOpen" class="primary" disabled>Открыть ссылку</button>
+          <button id="btnCopy" disabled>Копировать</button>
+          <button id="btnRestart">Сканировать снова</button>
+          <button id="btnStop">Стоп</button>
+        </div>
+
+        <div class="hint" id="status"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const resultEl = document.getElementById('result');
+    const statusEl = document.getElementById('status');
+    const btnOpen = document.getElementById('btnOpen');
+    const btnCopy = document.getElementById('btnCopy');
+    const btnRestart = document.getElementById('btnRestart');
+    const btnStop = document.getElementById('btnStop');
+
+    let lastValue = null;
+
+    // Создаем сканер
+    const qr = new Html5Qrcode("reader");
+
+    function isHttpUrl(text) {
+      try {
+        const u = new URL(text);
+        return u.protocol === "http:" || u.protocol === "https:";
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function setStatus(msg, type = "") {
+      statusEl.className = "hint " + type;
+      statusEl.textContent = msg;
+    }
+
+    function setResult(text) {
+      lastValue = text;
+      resultEl.textContent = text;
+
+      btnCopy.disabled = !text;
+      btnOpen.disabled = !isHttpUrl(text);
+
+      if (isHttpUrl(text)) {
+        setStatus("Похоже на ссылку. Можно открыть в браузере.", "ok");
+      } else {
+        setStatus("QR распознан как текст. Можно копировать.", "ok");
+      }
+    }
+
+    async function startScanner() {
+      try {
+        setStatus("Запуск камеры…");
+        await qr.start(
+          { facingMode: "environment" }, // задняя камера (если есть)
+          { fps: 10, qrbox: 250 },
+          (decodedText) => {
+            // Библиотека и так избегает повторов, но на всякий
+            if (decodedText && decodedText !== lastValue) {
+              setResult(decodedText);
+            }
+          },
+          () => {}
+        );
+        setStatus("Камера запущена. Наведи на QR-код.");
+      } catch (err) {
+        console.error(err);
+        setStatus("Ошибка запуска камеры. Попробуй открыть в Chrome и разрешить камеру.", "err");
+      }
+    }
+
+    async function stopScanner() {
+      try {
+        if (qr.isScanning) {
+          await qr.stop();
+          await qr.clear();
+          setStatus("Сканер остановлен.");
+        }
+      } catch (e) {
+        // ignore
+      }
+    }
+
+    btnOpen.addEventListener('click', () => {
+      if (!lastValue || !isHttpUrl(lastValue)) return;
+      window.open(lastValue, "_blank");
+    });
+
+    btnCopy.addEventListener('click', async () => {
+      if (!lastValue) return;
+      try {
+        await navigator.clipboard.writeText(lastValue);
+        setStatus("Скопировано в буфер обмена ✅", "ok");
+      } catch (e) {
+        // запасной вариант
+        const ta = document.createElement("textarea");
+        ta.value = lastValue;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        setStatus("Скопировано (fallback) ✅", "ok");
+      }
+    });
+
+    btnRestart.addEventListener('click', async () => {
+      lastValue = null;
+      resultEl.textContent = "Наведите камеру на QR-код…";
+      btnOpen.disabled = true;
+      btnCopy.disabled = true;
+      await stopScanner();
+      await startScanner();
+    });
+
+    btnStop.addEventListener('click', async () => {
+      await stopScanner();
+    });
+
+    // Старт сразу
+    startScanner();
+  </script>
+</body>
+</html>
